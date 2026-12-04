@@ -131,7 +131,7 @@ declare global { interface Window { __video?: unknown } }
 
   type Impl = { [K in keyof Commands]: (args: Commands[K][0]) => Commands[K][1] | Promise<Commands[K][1]> };
   const commands: Impl = {
-    get_state: () => ({ items: clone(), settings: { ...settings }, pending: [], version: "0.1.0 (preview)" }),
+    get_state: () => ({ items: clone(), settings: { ...settings }, pending: [], version: "0.6.2 (preview)" }),
     probe_url: async ({ url }) => {
       if (!VIDEO) await new Promise((r) => setTimeout(r, 700));
       const name = decodeURIComponent(new URL(url).pathname.split("/").filter(Boolean).pop() || "download.bin");
@@ -202,7 +202,7 @@ declare global { interface Window { __video?: unknown } }
       { url: "https://example.com/talk.mp4", name: "talk.mp4" }, { url: "https://example.com/data.zip", name: "data.zip" },
       { url: "https://example.com/about", name: "about" },
     ], open_in_browser: () => {}, add_links: ({ text }: { text: string }) => text.split(/\s+/).filter((t) => /^https?:/i.test(t)).length, show_main: () => {},
-    check_update: () => ({ version: "0.3.2", page: "https://github.com/harshsinghsv/swiftdl/releases/latest", size: 31 * MB, canInstall: true }),
+    check_update: () => ({ version: "0.6.3", page: "https://github.com/harshsinghsv/swiftdl/releases/latest", size: 31 * MB, canInstall: true }),
     install_update: () => { setTimeout(() => emit("update-progress", { phase: "downloading", downloaded: 12 * MB, total: 31 * MB }), 600); },
     is_media_url: ({ url }) => /(^|\.)(youtube\.com|youtu\.be|vimeo\.com)\//.test(url.replace(/^https?:\/\//, "").replace(/^www\./, "")),
     open_new_download: () => {},
