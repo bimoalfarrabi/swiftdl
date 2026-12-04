@@ -1282,27 +1282,37 @@ let update: UpdateInfo | null = null;
 const SKIP_KEY = "swiftdl.skipUpdate";
 // The install's phase lives here, not in renderUpdate's arguments, so a
 // periodic re-check or a re-render can never wipe an in-progress banner.
-type Phase = { kind: "idle" } | { kind: "downloading"; downloaded: number; total: number | null } | { kind: "verifying" } | { kind: "error"; message: string };
+type Phase =
+  | { kind: "idle" }
+  | { kind: "downloading"; downloaded: number; total: number | null }
+  | { kind: "verifying" }
+  | { kind: "starting" }
+  | { kind: "error"; message: string };
 let phase: Phase = { kind: "idle" };
-const sameVersion = () => {
+const notSkipped = () => {
   let skipped = "";
   try { skipped = localStorage.getItem(SKIP_KEY) || ""; } catch {}
   return update?.version !== skipped;
 };
 function renderUpdate() {
   const card = $("update");
-  card.hidden = !update || !sameVersion();
+  card.hidden = !update || !notSkipped();
   if (card.hidden || !update) return;
-  if (phase.kind === "downloading" || phase.kind === "verifying") {
-    const label = phase.kind === "verifying" ? "Checking the download…" : "Downloading the update…";
+  if (phase.kind !== "idle" && phase.kind !== "error") {
+    const label =
+      phase.kind === "downloading" ? "Downloading the update…"
+      : phase.kind === "verifying" ? "Checking the download…"
+      : "Installing update. SwiftDL will restart.";
+    // The live region only ever carries the phase; the ticking percent goes
+    // to its own plain span, so screen readers hear the phase, not the noise.
     card.innerHTML = `<span class="ob-icon">${icon("download")}</span>
-      <span class="ob-text"><b>SwiftDL ${esc(update.version)} is available</b><span class="up-status" aria-live="polite">${esc(label)}</span></span>
+      <span class="ob-text"><b>SwiftDL ${esc(update.version)} is available</b><span class="up-status" aria-live="polite">${esc(label)}</span><span class="up-percent"></span></span>
       <span class="up-progress" role="progressbar" aria-label="Update download" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" hidden></span>`;
     return;
   }
   if (phase.kind === "error") {
     card.innerHTML = `<span class="ob-icon">${icon("download")}</span>
-      <span class="ob-text"><b>Update failed</b><span class="up-status" aria-live="polite">${esc(phase.message)}</span></span>
+      <span class="ob-text"><b>Update failed</b><span class="up-status" aria-live="polite" title="${esc(phase.message)}">${esc(phase.message)}</span></span>
       <span class="ob-actions"><button class="link-btn" data-notes>Open release page</button><button class="link-btn" data-install>Retry</button></span>
       <span class="up-progress" hidden></span>`;
     return;
@@ -1316,13 +1326,13 @@ function renderUpdate() {
 function fmtMb(bytes: number) {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
-/** The bar inside the update banner; only its value and text change here. */
+/** The bar inside the update banner; only its value and the percent change here. */
 function renderProgress(p: { downloaded: number; total: number | null }) {
   if (phase.kind !== "downloading") return;
   phase.downloaded = p.downloaded;
   if (p.total != null) phase.total = p.total;
   const card = $("update"), bar = card.querySelector(".up-progress") as HTMLElement | null;
-  const text = card.querySelector(".up-status");
+  const percentEl = card.querySelector(".up-percent");
   if (!bar) return;
   const total = phase.total;
   bar.hidden = total == null || total === 0;
@@ -1330,15 +1340,16 @@ function renderProgress(p: { downloaded: number; total: number | null }) {
     const percent = Math.min(100, Math.max(0, (p.downloaded / total) * 100));
     bar.style.width = `${percent}%`;
     bar.setAttribute("aria-valuenow", String(Math.round(percent)));
-    bar.setAttribute("aria-valuetext", `${fmtMb(p.downloaded)} of ${fmtMb(total)}`);
-    if (text) text.textContent = `Downloading update ${Math.round(percent)}%, ${fmtMb(p.downloaded)} of ${fmtMb(total)}`;
-  } else if (text) {
-    text.textContent = `Downloading update… ${fmtMb(p.downloaded)}`;
+    const of = `${fmtMb(p.downloaded)} of ${fmtMb(total)}`;
+    bar.setAttribute("aria-valuetext", of);
+    if (percentEl) percentEl.textContent = ` ${Math.round(percent)}%, ${of}`;
+  } else if (percentEl) {
+    percentEl.textContent = ` ${fmtMb(p.downloaded)}`;
   }
 }
 async function checkUpdate() {
   // An install in flight owns the banner; the 12-hour re-check must not touch it.
-  if (phase.kind === "downloading" || phase.kind === "verifying") return;
+  if (phase.kind !== "idle" && phase.kind !== "error") return;
   try { update = await invoke("check_update"); } catch { return; }
   renderUpdate();
 }
@@ -1351,6 +1362,9 @@ $("update").addEventListener("click", async (e) => {
     phase = { kind: "idle" };
     renderUpdate();
   } else if (b.hasAttribute("data-install")) {
+    // Without an in-place install the backend only opens the release page;
+    // open it here so the banner never claims to be downloading.
+    if (!update.canInstall) { invoke("open_url", { url: update.page }); return; }
     phase = { kind: "downloading", downloaded: 0, total: update.size || null };
     renderUpdate();
     try {
@@ -1366,17 +1380,19 @@ $("update").addEventListener("click", async (e) => {
     }
   }
 });
-// Progress for an in-place update, streamed by the installer download.
+// Progress for an in-place update, streamed by the installer download. Tauri
+// does not promise the event lands before the invoke reply, so a late event
+// must never light the banner up on its own: only an install in flight listens.
 listen("update-progress", (e) => {
   const { phase: kind, downloaded, total } = e.payload;
+  if (phase.kind !== "downloading" && phase.kind !== "verifying") return;
   if (kind === "downloading") {
-    if (phase.kind !== "downloading") phase = { kind: "downloading", downloaded: 0, total };
     renderProgress({ downloaded, total });
   } else if (kind === "verifying" || kind === "starting") {
-    phase = { kind: "verifying" };
-    const card = $("update"), text = card.querySelector(".up-status"), bar = card.querySelector(".up-progress") as HTMLElement | null;
-    if (text) text.textContent = "Installing update. SwiftDL will restart.";
-    if (bar) bar.hidden = true;
+    if (phase.kind !== kind) {
+      phase = { kind };
+      renderUpdate();
+    }
   }
 }).catch(() => {});
 async function boot() {

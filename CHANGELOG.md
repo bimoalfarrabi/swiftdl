@@ -8,8 +8,6 @@ uses [Semantic Versioning](https://semver.org/).
 
 ### Changed
 - Drag the video download button out of the way when it covers a site control (#31).
-
-### Security
 - Update downloads show progress and are checked against the release's SHA256
   digest before the installer runs; a mismatched download is deleted, never
   started (#34).
