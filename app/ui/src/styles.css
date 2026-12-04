@@ -235,6 +235,14 @@ kbd {
 .ob-actions .link-btn:hover { background: var(--accent-soft); }
 .ob-actions .sq-btn { width: 26px; height: 26px; }
 .ob-actions .sq-btn svg.ic { width: 14px; height: 14px; }
+/* Update download progress, inside the update banner */
+.up-progress {
+  position: absolute; left: 0; bottom: 0;
+  height: 3px; width: 0;
+  background: var(--accent);
+  transition: width .2s ease-out;
+}
+@media (prefers-reduced-motion: reduce) { .up-progress { transition: none; } }
 
 /* browser list */
 /* Browsers: their real logos, greyed when not installed. Status is text. */
