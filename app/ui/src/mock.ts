@@ -203,7 +203,20 @@ declare global { interface Window { __video?: unknown } }
       { url: "https://example.com/about", name: "about" },
     ], open_in_browser: () => {}, add_links: ({ text }: { text: string }) => text.split(/\s+/).filter((t) => /^https?:/i.test(t)).length, show_main: () => {},
     check_update: () => ({ version: "0.6.3", page: "https://github.com/harshsinghsv/swiftdl/releases/latest", size: 31 * MB, canInstall: true }),
-    install_update: () => { setTimeout(() => emit("update-progress", { phase: "downloading", downloaded: 12 * MB, total: 31 * MB }), 600); },
+    install_update: () => new Promise<void>((resolve) => {
+      let percent = 8;
+      const timer = setInterval(() => {
+        percent += 8;
+        emit("update-progress", { phase: "downloading", downloaded: Math.round(31 * MB * percent / 100), total: 31 * MB });
+        if (percent >= 80) {
+          clearInterval(timer);
+          setTimeout(() => {
+            emit("update-progress", { phase: "verifying", downloaded: 31 * MB, total: 31 * MB });
+            setTimeout(resolve, 700);
+          }, 300);
+        }
+      }, 250);
+    }),
     is_media_url: ({ url }) => /(^|\.)(youtube\.com|youtu\.be|vimeo\.com)\//.test(url.replace(/^https?:\/\//, "").replace(/^www\./, "")),
     open_new_download: () => {},
     is_torrent_url: ({ url, filename }) => /^magnet:|\.torrent($|\?)/i.test(url) || /\.torrent$/i.test(filename || ""),
