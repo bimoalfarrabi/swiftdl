@@ -6,6 +6,9 @@ uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- Check for updates from Settings, turn automatic checks on or off, choose how often SwiftDL looks, and keep a skipped version (#34).
+
 ### Changed
 - Update downloads show progress and are checked against the release's SHA256 digest before the installer runs; a mismatched download is deleted, never started (#34).
 

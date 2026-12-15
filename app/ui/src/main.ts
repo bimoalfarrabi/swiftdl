@@ -1013,6 +1013,17 @@ function renderWhenDone() {
   $("set-whendone").querySelectorAll<HTMLElement>("[data-v]").forEach((b) => b.classList.toggle("on", b.dataset.v === setWhenDone));
 }
 $("set-whendone").addEventListener("click", (e) => { const b = target(e).closest<HTMLElement>("[data-v]"); if (b) { setWhenDone = b.dataset.v!; renderWhenDone(); } });
+// Automatic update checks, staged in the form until Save.
+let setUpdateInterval = 12;
+function renderUpdateInterval() {
+  const on = $("set-auto-check-updates").checked;
+  $("set-update-interval").querySelectorAll<HTMLButtonElement>("[data-v]").forEach((b) => {
+    b.classList.toggle("on", Number(b.dataset.v) === setUpdateInterval);
+    b.disabled = !on;
+  });
+}
+$("set-update-interval").addEventListener("click", (e) => { const b = target(e).closest<HTMLElement>("[data-v]"); if (b) { setUpdateInterval = Number(b.dataset.v); renderUpdateInterval(); } });
+$("set-auto-check-updates").addEventListener("change", renderUpdateInterval);
 // "Start at 02:00" means the next 02:00: tonight, or tomorrow if it has passed.
 function nextTime(hhmm: string): number {
   const [h, m] = hhmm.split(":").map(Number);
@@ -1081,6 +1092,11 @@ function openSettings(tab = "general") {
   renderSponsor();
   $("set-vinfo").checked = s.videoEmbedInfo ?? true;
   renderVideoDef();
+  $("set-auto-check-updates").checked = s.autoCheckUpdates !== false;
+  setUpdateInterval = UPDATE_INTERVALS.includes(s.updateIntervalHours) ? s.updateIntervalHours : 12;
+  renderUpdateInterval();
+  $("set-check-update").disabled = checking || installBusy();
+  setUpdateStatus(checking ? "Checking…" : s.skippedUpdateVersion ? `Version ${s.skippedUpdateVersion} is skipped. Check for updates to look again.` : `You have version ${state.version}.`);
   $("set-api").checked = s.apiEnabled;
   $("set-api-port").value = String(s.apiPort || 6800);
   $("set-api-secret").value = s.apiSecret || "";
@@ -1244,6 +1260,7 @@ async function saveSettings(s: Settings) {
   await call("set_settings", { settings: s });
   // The backend tidies some values (categories), so keep its copy.
   try { state.settings = (await invoke("get_state")).settings; } catch { state.settings = s; }
+  scheduleUpdateChecks();
   render();
 }
 $("form-settings").addEventListener("submit", async (e) => {
@@ -1304,6 +1321,9 @@ $("form-settings").addEventListener("submit", async (e) => {
     startAt: setStartAt,
     dailyStart: $("set-daily-start").value,
     dailyEnd: $("set-daily-end").value,
+    autoCheckUpdates: $("set-auto-check-updates").checked,
+    updateIntervalHours: setUpdateInterval,
+    skippedUpdateVersion: settings().skippedUpdateVersion,
   });
   $("dlg-settings").close();
   toast("Settings saved", "ok");
@@ -1325,10 +1345,17 @@ function ingest(items: Item[]) {
   if (state.totalHist.length > HISTORY) state.totalHist.shift();
   render();
 }
-// Updates: check a few seconds after start, then twice a day. A dismissed
-// version stays quiet; the next one shows again.
+// Updates: checked a few seconds after start, then on the interval from
+// Settings. A skipped version stays quiet; the next one shows again.
 let update: UpdateInfo | null = null;
+// Legacy only: older builds kept the skipped version here. Migrated to
+// Settings on boot, then removed (see migrateSkippedUpdate).
 const SKIP_KEY = "swiftdl.skipUpdate";
+const UPDATE_INTERVALS = [1, 6, 12, 24];
+const updateIntervalHours = () => {
+  const h = settings().updateIntervalHours;
+  return UPDATE_INTERVALS.includes(h) ? h : 12;
+};
 // The install's phase lives here, not in renderUpdate's arguments, so a
 // periodic re-check or a re-render can never wipe an in-progress banner.
 type Phase =
@@ -1338,14 +1365,55 @@ type Phase =
   | { kind: "starting" }
   | { kind: "error"; message: string };
 let phase: Phase = { kind: "idle" };
-const notSkipped = () => {
-  let skipped = "";
-  try { skipped = localStorage.getItem(SKIP_KEY) || ""; } catch {}
-  return update?.version !== skipped;
-};
+let checking = false;
+const installBusy = () => phase.kind !== "idle" && phase.kind !== "error";
+const notSkipped = () => update?.version !== (settings().skippedUpdateVersion || "");
+function setUpdateStatus(text: string) {
+  $("set-update-status").textContent = text;
+}
+const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
+async function persistSkippedVersion(version: string) {
+  await invoke("set_skipped_update_version", { version });
+  if (state.settings) state.settings.skippedUpdateVersion = version;
+}
+function clearLegacySkipKey() {
+  try { localStorage.removeItem(SKIP_KEY); } catch {}
+}
+// One-time move of the old localStorage skip into Settings, before any
+// update check is scheduled. A failed write keeps the key for the next boot.
+async function migrateSkippedUpdate() {
+  let legacy = "";
+  try { legacy = localStorage.getItem(SKIP_KEY) || ""; } catch { return; }
+  if (!legacy) return;
+  if (settings().skippedUpdateVersion) { clearLegacySkipKey(); return; }
+  try {
+    await persistSkippedVersion(legacy);
+    clearLegacySkipKey();
+  } catch {}
+}
+let updateTimeout: ReturnType<typeof setTimeout> | null = null;
+let updateTimer: ReturnType<typeof setInterval> | null = null;
+let appliedCheck: { on: boolean; hours: number } | null = null;
+// Applies the saved automatic-check settings to the timers. Unchanged
+// settings leave the timers alone, so unrelated saves don't shift checks.
+function scheduleUpdateChecks() {
+  const on = settings().autoCheckUpdates !== false;
+  const hours = updateIntervalHours();
+  if (appliedCheck && appliedCheck.on === on && appliedCheck.hours === hours) return;
+  const wasOn = appliedCheck?.on ?? false;
+  if (updateTimeout) { clearTimeout(updateTimeout); updateTimeout = null; }
+  if (updateTimer) { clearInterval(updateTimer); updateTimer = null; }
+  appliedCheck = { on, hours };
+  if (!on) return;
+  // An interval-only change replaces the recurring timer without an extra
+  // check a few seconds later.
+  if (!wasOn) updateTimeout = setTimeout(() => { void checkUpdate("auto"); }, 5000);
+  updateTimer = setInterval(() => { void checkUpdate("auto"); }, hours * 3_600_000);
+}
 function renderUpdate() {
   const card = $("update");
-  card.hidden = !update || !notSkipped();
+  // A busy install keeps its banner even if this version was skipped.
+  card.hidden = !update || (!installBusy() && !notSkipped());
   if (card.hidden || !update) return;
   if (phase.kind !== "idle" && phase.kind !== "error") {
     const label =
@@ -1396,28 +1464,72 @@ function renderProgress(p: { downloaded: number; total: number | null }) {
     percentEl.textContent = ` ${fmtMb(p.downloaded)}`;
   }
 }
-async function checkUpdate() {
-  // An install in flight owns the banner; the 12-hour re-check must not touch it.
-  if (phase.kind !== "idle" && phase.kind !== "error") return;
-  let fresh: UpdateInfo | null;
-  try { fresh = await invoke("check_update"); } catch { return; }
-  // The install may have started while this check was in flight; its result
-  // is stale then, and must not overwrite (or clear) the busy banner.
-  if (phase.kind !== "idle" && phase.kind !== "error") return;
-  // A newer release replaces the banner wholesale, so a lingering error for
-  // the old one must not stick to it.
-  if (phase.kind === "error" && fresh?.version !== update?.version) phase = { kind: "idle" };
-  update = fresh;
-  renderUpdate();
+async function checkUpdate(source: "auto" | "manual" | "recovery" = "auto") {
+  if (checking || installBusy()) return;
+  checking = true;
+  $("set-check-update").disabled = true;
+  setUpdateStatus("Checking…");
+  try {
+    if (source === "manual") {
+      // Looking again means the skipped version counts no more, even if
+      // this check fails or finds nothing newer.
+      try {
+        if (settings().skippedUpdateVersion) await persistSkippedVersion("");
+        clearLegacySkipKey();
+      } catch (err) {
+        setUpdateStatus(`Couldn't check for updates: ${errText(err)}`);
+        return;
+      }
+      let fresh: UpdateInfo | null;
+      try { fresh = await invoke("check_update"); } catch (err) {
+        // An install started meanwhile already owns the banner and status.
+        if (!installBusy()) setUpdateStatus(`Couldn't check for updates: ${errText(err)}`);
+        return;
+      }
+      // The install may have started while this check was in flight; its
+      // result is stale then, and must not overwrite the busy banner.
+      if (installBusy()) return;
+      if (phase.kind === "error" && fresh?.version !== update?.version) phase = { kind: "idle" };
+      update = fresh;
+      renderUpdate();
+      setUpdateStatus(fresh ? `Version ${fresh.version} is available.` : "SwiftDL is up to date.");
+      return;
+    }
+    let fresh: UpdateInfo | null;
+    try { fresh = await invoke("check_update"); } catch { return; }
+    if (installBusy()) return;
+    // Automatic checks turned off while this one was in flight: drop it.
+    if (source === "auto" && settings().autoCheckUpdates === false) return;
+    if (phase.kind === "error" && fresh?.version !== update?.version) phase = { kind: "idle" };
+    update = fresh;
+    renderUpdate();
+    if (source === "recovery") setUpdateStatus(fresh ? `Version ${fresh.version} is available.` : "SwiftDL is up to date.");
+  } finally {
+    checking = false;
+    $("set-check-update").disabled = installBusy();
+    // An automatic check doesn't own the Settings status line; put the
+    // plain summary back if it left "Checking…" behind.
+    if (source === "auto" && $("set-update-status").textContent === "Checking…") {
+      const skipped = settings().skippedUpdateVersion || "";
+      setUpdateStatus(skipped ? `Version ${skipped} is skipped. Check for updates to look again.` : `You have version ${state.version}.`);
+    }
+  }
 }
+$("set-check-update").addEventListener("click", () => { void checkUpdate("manual"); });
 $("update").addEventListener("click", async (e) => {
   const b = (e.target as HTMLElement).closest("button");
   if (!b || !update) return;
   if (b.hasAttribute("data-notes")) invoke("open_url", { url: update.page });
   else if (b.hasAttribute("data-skip")) {
-    try { localStorage.setItem(SKIP_KEY, update.version); } catch {}
-    phase = { kind: "idle" };
-    renderUpdate();
+    // A busy install keeps its banner; only an idle or failed one can skip.
+    if (installBusy()) return;
+    try {
+      await persistSkippedVersion(update.version);
+      phase = { kind: "idle" };
+      renderUpdate();
+    } catch {
+      toast("Couldn't skip this version", "err");
+    }
   } else if (b.hasAttribute("data-install")) {
     // Without an in-place install the backend only opens the release page;
     // open it here so the banner never claims to be downloading.
@@ -1433,7 +1545,7 @@ $("update").addEventListener("click", async (e) => {
       renderUpdate();
       // The release may have moved since the banner was shown; the error text
       // stays up, but Retry and the banner must reflect the new release.
-      checkUpdate();
+      checkUpdate("recovery");
     }
   }
 });
@@ -1469,11 +1581,11 @@ async function boot() {
   let tick = 0;
   setInterval(() => { if (!state.integration?.lastSeen || ++tick % 8 === 0) loadIntegration(); }, 2000);
   window.addEventListener("focus", () => loadIntegration());
-  setTimeout(checkUpdate, 5000);
-  setInterval(checkUpdate, 12 * 60 * 60 * 1000);
+  await migrateSkippedUpdate();
+  scheduleUpdateChecks();
   await listen("downloads", (e) => ingest(e.payload));
   // A one-time setting finished (when-done fired, or the queue's start time came).
-  await listen("settings", (e) => { state.settings = e.payload; if ($("dlg-settings").open) openSettings(); });
+  await listen("settings", (e) => { state.settings = e.payload; scheduleUpdateChecks(); if ($("dlg-settings").open) openSettings(); });
   await listen("incoming", () => invoke("get_state").then((s) => { state.pending.push(...s.pending); nextPending(); }));
   setInterval(() => {
     if (!state.items.some((i) => i.status === "downloading")) {
