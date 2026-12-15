@@ -1362,7 +1362,7 @@ function renderUpdate() {
   if (phase.kind === "error") {
     card.innerHTML = `<span class="ob-icon">${icon("download")}</span>
       <span class="ob-text"><b>Update failed</b><span class="up-status" aria-live="polite" title="${esc(phase.message)}">${esc(phase.message)}</span></span>
-      <span class="ob-actions"><button class="link-btn" data-notes>Open release page</button><button class="link-btn" data-install>Retry</button></span>
+      <span class="ob-actions"><button class="link-btn" data-notes>Open release page</button><button class="link-btn" data-install>Retry</button><button class="sq-btn" data-skip title="Skip this version">${icon("x")}</button></span>
       <span class="up-progress" hidden></span>`;
     return;
   }
@@ -1399,7 +1399,15 @@ function renderProgress(p: { downloaded: number; total: number | null }) {
 async function checkUpdate() {
   // An install in flight owns the banner; the 12-hour re-check must not touch it.
   if (phase.kind !== "idle" && phase.kind !== "error") return;
-  try { update = await invoke("check_update"); } catch { return; }
+  let fresh: UpdateInfo | null;
+  try { fresh = await invoke("check_update"); } catch { return; }
+  // The install may have started while this check was in flight; its result
+  // is stale then, and must not overwrite (or clear) the busy banner.
+  if (phase.kind !== "idle" && phase.kind !== "error") return;
+  // A newer release replaces the banner wholesale, so a lingering error for
+  // the old one must not stick to it.
+  if (phase.kind === "error" && fresh?.version !== update?.version) phase = { kind: "idle" };
+  update = fresh;
   renderUpdate();
 }
 $("update").addEventListener("click", async (e) => {
