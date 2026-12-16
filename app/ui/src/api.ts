@@ -91,6 +91,12 @@ export interface Settings {
   apiSecret: string;
   /** Let other devices on the network reach the API and the web remote. */
   apiLan: boolean;
+  /** Look for a newer release on a schedule. */
+  autoCheckUpdates: boolean;
+  /** Hours between automatic update checks (1, 6, 12 or 24). */
+  updateIntervalHours: number;
+  /** The release the user skipped; empty = none. */
+  skippedUpdateVersion: string;
 }
 
 export interface Incoming {
@@ -172,6 +178,7 @@ export interface Commands {
   forget_confirm: [{ token: number }, void];
   show_main: [void, void];
   check_update: [void, UpdateInfo | null];
+  set_skipped_update_version: [{ version: string }, void];
   install_update: [{ version: string }, void];
 }
 export interface Events {
