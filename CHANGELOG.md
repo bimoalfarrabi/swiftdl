@@ -6,6 +6,9 @@ uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- Downloaded files show a Missing file tag when the file has been moved or deleted from the save location.
+
 ## [0.6.6] - 2026-12-16
 
 ### Added

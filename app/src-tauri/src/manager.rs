@@ -502,6 +502,25 @@ impl DownloadManager {
         self.inner.lock().unwrap().items.iter().find(|i| i.id == id).cloned()
     }
 
+    /// Returns ids (from given list) whose completed file still exists on disk.
+    pub fn files_exists(&self, ids: &[u64]) -> Vec<u64> {
+        if ids.is_empty() {
+            return Vec::new();
+        }
+        // O(n*m) bad if large; use HashSet for lookup.
+        let id_set: std::collections::HashSet<u64> = ids.iter().copied().collect();
+        let g = self.inner.lock().unwrap();
+        g.items
+            .iter()
+            .filter(|it| {
+                it.status == Status::Completed
+                    && id_set.contains(&it.id)
+                    && it.path.exists()
+            })
+            .map(|it| it.id)
+            .collect()
+    }
+
     /// A download arrived from the browser extension. Like IDM, it gets its
     /// own small "New download" window rather than the main window.
     /// Starts looking a YouTube video up, so its download starts at once.

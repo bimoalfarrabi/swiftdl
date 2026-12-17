@@ -205,6 +205,11 @@ declare global { interface Window { __video?: unknown } }
       { url: "https://www.youtube.com/watch?v=a4", title: "A very long title that needs to be cut off at the end of the row because it just keeps going", duration: 3723 },
     ] }),
     add_playlist: ({ entries }: { entries: unknown[] }) => entries.length,
+    check_files_exists: ({ ids }: { ids: number[] }) => {
+      // default returns ids as existing; if location.search includes "missing", return only odd ids to simulate
+      if (location.search.includes("missing")) return ids.filter((id) => id % 2 === 1);
+      return ids;
+    },
     grab_page: async () => [
       { url: "https://example.com/guide.pdf", name: "guide.pdf" }, { url: "https://example.com/report.docx", name: "report.docx" },
       { url: "https://example.com/photo1.jpg", name: "photo1.jpg" }, { url: "https://example.com/photo2.jpg", name: "photo2.jpg" },
