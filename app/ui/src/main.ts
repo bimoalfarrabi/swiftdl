@@ -89,7 +89,7 @@ function grouped(list: Item[]) {
     } else {
       items.sort((a, b) => {
         if (sort === "name") {
-          const d = a.filename.toLowerCase().localeCompare(b.filename.toLowerCase());
+          const d = a.filename.localeCompare(b.filename, undefined, { sensitivity: "base" });
           if (d) return d;
         } else if (sort === "size") {
           const sa = a.size ?? -1, sb = b.size ?? -1;
@@ -200,7 +200,9 @@ function renderHeader(list: Item[]) {
   if (sortEl) {
     const cur = settings()?.listSortBy || "date";
     for (const b of sortEl.querySelectorAll<HTMLButtonElement>("[data-v]")) {
-      b.classList.toggle("on", b.dataset.v === cur);
+      const on = b.dataset.v === cur;
+      b.classList.toggle("on", on);
+      b.setAttribute("aria-pressed", String(on));
     }
   }
 }
@@ -647,8 +649,8 @@ $("btn-resume-all").onclick = () => resume(visible().filter((i: Item) => i.statu
 document.getElementById("sort-list")?.addEventListener("click", (e) => {
   const b = (e.target as HTMLElement).closest<HTMLButtonElement>("[data-v]");
   if (!b?.dataset.v) return;
-  const v = b.dataset.v;
-  if (!["date","name","size"].includes(v)) return;
+  const v = b.dataset.v as Settings["listSortBy"];
+  if (!["date","name","size"].includes(v as string)) return;
   if (settings().listSortBy === v) return;
   void saveSettings({ ...settings(), listSortBy: v });
 });

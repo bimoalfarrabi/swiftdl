@@ -7,7 +7,7 @@ uses [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
-- Sort the download list by name, date or file size and keep the new order after restarting (#PR).
+- Sort the download list by name, date or file size and keep the new order after restarting (#40).
 
 ## [0.6.6] - 2026-12-16
 
