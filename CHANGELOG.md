@@ -6,9 +6,15 @@ uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.6.7] - 2026-12-19
+
 ### Added
 - Downloaded files show a Missing file tag when the file has been moved or deleted from the save location (#39).
 - Sort the download list by name, date or file size and keep the new order after restarting (#40).
+
+### Fixed
+- Fall back to a plain GET when a server rejects the `Range: bytes=0-0` probe (e.g. HTTP 416) and keep Start download usable with unknown size (#38).
+- Automatically update `yt-dlp`, clear its cache, and retry once when a video download hits HTTP 403 Forbidden.
 
 ## [0.6.6] - 2026-12-16
 
