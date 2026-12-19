@@ -7,7 +7,8 @@ uses [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
-- Downloaded files show a Missing file tag when the file has been moved or deleted from the save location.
+- Downloaded files show a Missing file tag when the file has been moved or deleted from the save location (#39).
+- Sort the download list by name, date or file size and keep the new order after restarting (#40).
 
 ## [0.6.6] - 2026-12-16
 

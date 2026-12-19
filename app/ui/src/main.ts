@@ -82,13 +82,32 @@ const GROUPS: [Status, string][] = [
   ["downloading", "Downloading"], ["queued", "Queued"], ["paused", "Paused"], ["error", "Failed"], ["completed", "Completed"],
 ];
 function grouped(list: Item[]) {
+  const sort = settings()?.listSortBy || "date";
   return GROUPS.map(([s, title]) => {
     const items = list.filter((i) => i.status === s);
-    // Waiting downloads are listed in the order they will start.
-    const queue = new Map(state.items.map((i, n) => [i.id, n]));
-    items.sort(s === "completed" ? (a, b) => (b.completedAt || 0) - (a.completedAt || 0)
-      : s === "queued" ? (a, b) => (queue.get(a.id) || 0) - (queue.get(b.id) || 0)
-      : (a, b) => b.addedAt - a.addedAt);
+    if (s === "queued") {
+      // Waiting downloads are listed in the order they will start.
+      const queue = new Map(state.items.map((i, n) => [i.id, n]));
+      items.sort((a, b) => (queue.get(a.id) || 0) - (queue.get(b.id) || 0));
+    } else {
+      items.sort((a, b) => {
+        if (sort === "name") {
+          const d = a.filename.localeCompare(b.filename, undefined, { sensitivity: "base" });
+          if (d) return d;
+        } else if (sort === "size") {
+          const sa = a.size ?? -1, sb = b.size ?? -1;
+          const d = sb - sa;
+          if (d) return d;
+        } else {
+          const ca = (s === "completed" ? (a.completedAt || a.addedAt) : a.addedAt);
+          const cb = (s === "completed" ? (b.completedAt || b.addedAt) : b.addedAt);
+          const d = cb - ca;
+          if (d) return d;
+        }
+        const d2 = b.addedAt - a.addedAt;
+        return d2 || a.id - b.id;
+      });
+    }
     return { s, title, items };
   }).filter((g) => g.items.length);
 }
@@ -224,6 +243,15 @@ function renderHeader(list: Item[]) {
   $("h-count").textContent = list.length ? String(list.length) : "";
   $("btn-pause-all").hidden = !list.some(isActive);
   $("btn-resume-all").hidden = !list.some((i) => i.status === "paused" || i.status === "error");
+  const sortEl = document.getElementById("sort-list") as HTMLElement | null;
+  if (sortEl) {
+    const cur = settings()?.listSortBy || "date";
+    for (const b of sortEl.querySelectorAll<HTMLButtonElement>("[data-v]")) {
+      const on = b.dataset.v === cur;
+      b.classList.toggle("on", on);
+      b.setAttribute("aria-pressed", String(on));
+    }
+  }
 }
 
 // ---------- list ----------
@@ -666,6 +694,14 @@ $("nav").addEventListener("click", (e) => {
 });
 $("btn-pause-all").onclick = () => pause(visible().filter(isActive).map((i) => i.id));
 $("btn-resume-all").onclick = () => resume(visible().filter((i: Item) => i.status === "paused" || i.status === "error").map((i) => i.id));
+document.getElementById("sort-list")?.addEventListener("click", (e) => {
+  const b = (e.target as HTMLElement).closest<HTMLButtonElement>("[data-v]");
+  if (!b?.dataset.v) return;
+  const v = b.dataset.v as Settings["listSortBy"];
+  if (!["date","name","size"].includes(v as string)) return;
+  if (settings().listSortBy === v) return;
+  void saveSettings({ ...settings(), listSortBy: v });
+});
 $("btn-add").onclick = $("empty-add").onclick = () => openComposer();
 $("btn-palette").onclick = $("btn-search").onclick = () => openPalette();
 $("btn-settings").onclick = () => openSettings();
@@ -1372,6 +1408,7 @@ $("form-settings").addEventListener("submit", async (e) => {
     autoCheckUpdates: $("set-auto-check-updates").checked,
     updateIntervalHours: setUpdateInterval,
     skippedUpdateVersion: settings().skippedUpdateVersion,
+    listSortBy: settings().listSortBy || "date",
   });
   $("dlg-settings").close();
   toast("Settings saved", "ok");
