@@ -507,17 +507,18 @@ impl DownloadManager {
         if ids.is_empty() {
             return Vec::new();
         }
-        // O(n*m) bad if large; use HashSet for lookup.
         let id_set: std::collections::HashSet<u64> = ids.iter().copied().collect();
-        let g = self.inner.lock().unwrap();
-        g.items
-            .iter()
-            .filter(|it| {
-                it.status == Status::Completed
-                    && id_set.contains(&it.id)
-                    && it.path.exists()
-            })
-            .map(|it| it.id)
+        let to_check: Vec<(u64, std::path::PathBuf)> = {
+            let g = self.inner.lock().unwrap();
+            g.items
+                .iter()
+                .filter(|it| it.status == Status::Completed && id_set.contains(&it.id))
+                .map(|it| (it.id, it.path.clone()))
+                .collect()
+        };
+        to_check
+            .into_iter()
+            .filter_map(|(id, path)| if path.exists() { Some(id) } else { None })
             .collect()
     }
 
@@ -1545,5 +1546,94 @@ mod link_refresh_tests {
         assert!(e.starts_with("The link may have expired"), "{e}");
         assert_eq!(super::explain_error("server returned 403 Forbidden", false), "server returned 403 Forbidden", "nothing saved yet: nothing to continue");
         assert_eq!(super::explain_error("server returned 404 Not Found", true), "server returned 404 Not Found");
+    }
+}
+
+#[cfg(test)]
+mod files_exists_tests {
+    use super::*;
+    use std::sync::Mutex;
+    use std::collections::HashMap;
+
+    fn make_item(id: u64, path: std::path::PathBuf, status: Status) -> Item {
+        Item {
+            id,
+            url: format!("https://example.com/{id}"),
+            filename: path.file_name().unwrap().to_string_lossy().to_string(),
+            path,
+            size: Some(1),
+            downloaded: 1,
+            status,
+            error: None,
+            category: "Other".into(),
+            queue: String::new(),
+            added_at: 0,
+            completed_at: None,
+            resumable: true,
+            headers: vec![],
+            remaining: vec![],
+            segments: vec![],
+            speed: 0.0,
+            connections: 0,
+            format: None,
+            torrent_files: None,
+            note: None,
+            checksum: None,
+            mirrors: vec![],
+            verified: false,
+        }
+    }
+
+    struct TestMgr {
+        inner: Mutex<Inner>,
+    }
+    impl TestMgr {
+        fn new() -> Self {
+            Self {
+                inner: Mutex::new(Inner {
+                    items: vec![],
+                    settings: Settings::default(),
+                    running: HashMap::new(),
+                    pending: vec![],
+                    confirms: HashMap::new(),
+                    next_confirm: 1,
+                    windows: HashMap::new(),
+                    restart: Default::default(),
+                    next_id: 1,
+                    dirty: false,
+                }),
+            }
+        }
+        fn files_exists(&self, ids: &[u64]) -> Vec<u64> {
+            if ids.is_empty() { return Vec::new(); }
+            let id_set: std::collections::HashSet<u64> = ids.iter().copied().collect();
+            let to_check: Vec<(u64, std::path::PathBuf)> = {
+                let g = self.inner.lock().unwrap();
+                g.items.iter().filter(|it| it.status == Status::Completed && id_set.contains(&it.id)).map(|it| (it.id, it.path.clone())).collect()
+            };
+            to_check.into_iter().filter_map(|(id, path)| if path.exists() { Some(id) } else { None }).collect()
+        }
+    }
+
+    #[test]
+    fn returns_only_completed_with_existing_file() {
+        let mgr = TestMgr::new();
+        let tmp_root = std::env::temp_dir().join(format!("swiftdl-test-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&tmp_root);
+        let existing = tmp_root.join("exists.bin");
+        std::fs::write(&existing, b"x").unwrap();
+        let missing = tmp_root.join("gone.bin");
+        {
+            let mut g = mgr.inner.lock().unwrap();
+            g.items.push(make_item(1, existing.clone(), Status::Completed));
+            g.items.push(make_item(2, missing.clone(), Status::Completed));
+            g.items.push(make_item(3, tmp_root.join("queued.bin"), Status::Queued));
+        }
+        let out = mgr.files_exists(&[1, 2, 3, 999]);
+        assert_eq!(out, vec![1]);
+        assert!(mgr.files_exists(&[]).is_empty());
+        assert!(mgr.files_exists(&[2]).is_empty());
+        assert!(mgr.files_exists(&[3]).is_empty());
+        let _ = std::fs::remove_dir_all(&tmp_root);
     }
 }

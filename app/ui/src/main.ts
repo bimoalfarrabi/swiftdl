@@ -103,20 +103,28 @@ async function refreshMissing() {
   try {
     const ids = visible().filter((i) => i.status === "completed").map((i) => i.id);
     if (!ids.length) {
-      if (missingIds.size) { missingIds.clear(); for (const [id, el] of rowEls) { const it = byId(id); if (it) updateRow(el, it); } }
+      if (missingIds.size) {
+        const prev = new Set(missingIds);
+        missingIds.clear();
+        for (const id of prev) {
+          const el = rowEls.get(id);
+          const it = byId(id);
+          if (el && it) updateRow(el, it);
+        }
+      }
       return;
     }
-    // Use invoke to avoid automatic toast on failure; silent drop.
-    const existing = await invoke("check_files_exists", { ids }) as number[];
+    const existing = await invoke("check_files_exists", { ids });
     const existingSet = new Set(existing);
     const nowMissing = ids.filter((id) => !existingSet.has(id));
-    const prevSize = missingIds.size;
-    // Recalculate missingIds as global completed missing? Per spec only visible? But badge needs global set; we keep union removal logic.
-    // Remove ids that are now existing from set if they were marked missing
+    const oldMissing = new Set(missingIds);
     for (const id of existing) if (missingIds.has(id)) missingIds.delete(id);
     for (const id of nowMissing) missingIds.add(id);
-    if (prevSize !== missingIds.size || nowMissing.length || existing.length) {
-      for (const id of ids) {
+    const added = nowMissing.filter((id) => !oldMissing.has(id));
+    const removed = [...oldMissing].filter((id) => !missingIds.has(id) && ids.includes(id));
+    const changed = [...new Set([...added, ...removed])];
+    if (changed.length) {
+      for (const id of changed) {
         const el = rowEls.get(id);
         const it = byId(id);
         if (el && it) updateRow(el, it);
@@ -126,6 +134,8 @@ async function refreshMissing() {
     // silent drop
   }
 }
+
+
 
 
 // ---------- charts ----------
@@ -1622,8 +1632,7 @@ async function boot() {
   window.addEventListener("focus", () => { loadIntegration(); scheduleRefreshMissing(); });
   await migrateSkippedUpdate();
   scheduleUpdateChecks();
-  await listen("downloads", (e) => { ingest(e.payload); // completed transitions trigger badge refresh via renderList schedule
-  });
+  await listen("downloads", (e) => { ingest(e.payload); });
   // A one-time setting finished (when-done fired, or the queue's start time came).
   await listen("settings", (e) => { state.settings = e.payload; scheduleUpdateChecks(); if ($("dlg-settings").open) openSettings(); });
   await listen("incoming", () => invoke("get_state").then((s) => { state.pending.push(...s.pending); nextPending(); }));
