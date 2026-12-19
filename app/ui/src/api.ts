@@ -97,6 +97,8 @@ export interface Settings {
   updateIntervalHours: number;
   /** The release the user skipped; empty = none. */
   skippedUpdateVersion: string;
+  /** How the list is ordered: "date", "name" or "size". */
+  listSortBy: string;
 }
 
 export interface Incoming {

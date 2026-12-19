@@ -200,6 +200,7 @@ impl DownloadManager {
         let mut settings: Settings = load_json(&data_dir.join("settings.json")).unwrap_or_default();
         settings.tidy_categories();
         settings.tidy_update_interval();
+        settings.tidy_list_sort_by();
         if settings.download_dir.as_os_str().is_empty() {
             settings.download_dir = default_download_dir;
         }
@@ -390,6 +391,7 @@ impl DownloadManager {
     pub fn set_settings(self: &Arc<Self>, mut settings: Settings) {
         settings.tidy_categories();
         settings.tidy_update_interval();
+        settings.tidy_list_sort_by();
         crate::media::set_proxy(&settings.proxy);
         crate::media::set_bind(&settings.bind_address);
         self.apply_limit(settings.speed_limit_kib);
