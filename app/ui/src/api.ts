@@ -180,6 +180,7 @@ export interface Commands {
   check_update: [void, UpdateInfo | null];
   set_skipped_update_version: [{ version: string }, void];
   install_update: [{ version: string }, void];
+  check_files_exists: [{ ids: number[] }, number[]];
 }
 export interface Events {
   downloads: Item[];

@@ -60,6 +60,9 @@ const state: State = {
   items: [], settings: null, view: "all", search: "", selected: null, picked: new Set<number>(), pending: [],
   speedHist: new Map(), totalHist: [], typesOpen: true, integration: null,
 };
+const missingIds = new Set<number>();
+let missingFetchTimer: number | null = null;
+
 const settings = (): Settings => state.settings as Settings;
 interface View { name: string; icon: string; test: (i: Item) => boolean }
 const VIEWS: Record<string, View> = {
@@ -90,6 +93,50 @@ function grouped(list: Item[]) {
   }).filter((g) => g.items.length);
 }
 const orderIds = () => grouped(visible()).flatMap((g) => g.items.map((i) => i.id));
+
+function scheduleRefreshMissing() {
+  if (missingFetchTimer != null) window.clearTimeout(missingFetchTimer);
+  missingFetchTimer = window.setTimeout(() => { void refreshMissing(); }, 200);
+}
+
+async function refreshMissing() {
+  try {
+    const ids = visible().filter((i) => i.status === "completed").map((i) => i.id);
+    if (!ids.length) {
+      if (missingIds.size) {
+        const prev = new Set(missingIds);
+        missingIds.clear();
+        for (const id of prev) {
+          const el = rowEls.get(id);
+          const it = byId(id);
+          if (el && it) updateRow(el, it);
+        }
+      }
+      return;
+    }
+    const existing = await invoke("check_files_exists", { ids });
+    const existingSet = new Set(existing);
+    const nowMissing = ids.filter((id) => !existingSet.has(id));
+    const oldMissing = new Set(missingIds);
+    for (const id of existing) if (missingIds.has(id)) missingIds.delete(id);
+    for (const id of nowMissing) missingIds.add(id);
+    const added = nowMissing.filter((id) => !oldMissing.has(id));
+    const removed = [...oldMissing].filter((id) => !missingIds.has(id) && ids.includes(id));
+    const changed = [...new Set([...added, ...removed])];
+    if (changed.length) {
+      for (const id of changed) {
+        const el = rowEls.get(id);
+        const it = byId(id);
+        if (el && it) updateRow(el, it);
+      }
+    }
+  } catch {
+    // silent drop
+  }
+}
+
+
+
 
 // ---------- charts ----------
 function areaChart(canvas: HTMLCanvasElement, data: number[], { grid = false, fill = true } = {}) {
@@ -206,7 +253,7 @@ function updateRow(el: RowEl, it: Item) {
   el.classList.toggle("sel", state.selected === it.id || state.picked.has(it.id));
   set(el, 0, statusIcon(it));
   const e = ext(it.filename);
-  set(el, 1, `<span class="r-name" title="${esc(it.filename)}">${esc(it.filename.replace(/\.[^.]+$/, "") || it.filename)}</span>${e ? `<span class="r-ext">${e}</span>` : ""}${it.status === "error" ? `<span class="r-err">${esc(it.error || "Failed")}</span>` : ""}`);
+  set(el, 1, `<span class="r-name" title="${esc(it.filename)}">${esc(it.filename.replace(/\.[^.]+$/, "") || it.filename)}</span>${e ? `<span class="r-ext">${e}</span>` : ""}${it.status === "completed" && missingIds.has(it.id) ? `<span class="r-missing">Missing file</span>` : ""}${it.status === "error" ? `<span class="r-err">${esc(it.error || "Failed")}</span>` : ""}`);
   set(el, 2, meta(it));
 }
 function renderList() {
@@ -231,6 +278,7 @@ function renderList() {
   if (root.children.length !== nodes.length || nodes.some((n, i) => root.children[i] !== n)) root.replaceChildren(...nodes);
 
   $("empty").hidden = list.length > 0;
+  scheduleRefreshMissing();
   if (!list.length) {
     const q = state.search.trim();
     $("empty-title").textContent = q ? "No results" : state.items.length ? "Nothing here" : "No downloads yet";
@@ -499,8 +547,8 @@ function manyMenu(items: Item[], x: number, y: number) {
 function act(name: string, it: Item | null | undefined, anchor?: HTMLElement) {
   if (!it) return;
   switch (name) {
-    case "open": return void call("open_file", { id: it.id });
-    case "folder": return void call("open_folder", { id: it.id });
+    case "open": return void call("open_file", { id: it.id }).catch(() => { void refreshMissing(); });
+    case "folder": return void call("open_folder", { id: it.id }).catch(() => { void refreshMissing(); });
     case "pause": return pause([it.id]);
     case "resume": return resume([it.id]);
     case "browser": return void call("open_in_browser", { url: it.url });
@@ -1576,14 +1624,15 @@ async function boot() {
   ingest(s.items);
   nextPending();
   loadIntegration();
+  void refreshMissing();
   // Every 2 s until a browser connects, so adding the extension shows up at
   // once; after that a slow check is enough. Also on coming back to the window.
   let tick = 0;
   setInterval(() => { if (!state.integration?.lastSeen || ++tick % 8 === 0) loadIntegration(); }, 2000);
-  window.addEventListener("focus", () => loadIntegration());
+  window.addEventListener("focus", () => { loadIntegration(); scheduleRefreshMissing(); });
   await migrateSkippedUpdate();
   scheduleUpdateChecks();
-  await listen("downloads", (e) => ingest(e.payload));
+  await listen("downloads", (e) => { ingest(e.payload); });
   // A one-time setting finished (when-done fired, or the queue's start time came).
   await listen("settings", (e) => { state.settings = e.payload; scheduleUpdateChecks(); if ($("dlg-settings").open) openSettings(); });
   await listen("incoming", () => invoke("get_state").then((s) => { state.pending.push(...s.pending); nextPending(); }));
