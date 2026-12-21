@@ -6,6 +6,9 @@ uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+- The sort segmented control in the header is now the same height as the search button (28px) instead of standing taller.
+
 ## [0.6.7] - 2026-12-19
 
 ### Added
