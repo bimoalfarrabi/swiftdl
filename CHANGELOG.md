@@ -6,6 +6,9 @@ uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+- The New download dialog now fits its content and scrolls safely when the available window height is smaller (#45).
+
 ## [0.6.7] - 2026-12-19
 
 ### Added
