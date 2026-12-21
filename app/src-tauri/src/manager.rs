@@ -711,13 +711,29 @@ impl DownloadManager {
         self.inner.lock().unwrap().confirms.remove(&token);
     }
 
-    /// Opens (or keeps) the progress window for each newly started
-    /// download, unless the user turned that off.
+    /// Decides whether auto-opening a per-download progress window is helpful.
+    /// Avoids spamming popups when a batch starts together, while a queue is
+    /// draining, or when a progress window is already open.
+    fn should_open_progress_window(starting: usize, queued: usize, open_windows: usize) -> bool {
+        starting == 1 && queued == 0 && open_windows == 0
+    }
+
+    /// Opens (or keeps) the progress window for a single newly started
+    /// download, unless the user turned that off or a batch/queue is running.
     fn open_progress_windows(&self, ids: &[u64]) {
         use tauri::Manager as _;
         let to_open: Vec<(u64, String)> = {
             let mut g = self.inner.lock().unwrap();
             if !g.settings.show_progress_window {
+                return;
+            }
+            let queued = g.items.iter().filter(|i| i.status == Status::Queued).count();
+            let open_windows = g
+                .windows
+                .values()
+                .filter(|label| self.app.get_webview_window(label).is_some())
+                .count();
+            if !Self::should_open_progress_window(ids.len(), queued, open_windows) {
                 return;
             }
             let missing: Vec<u64> = ids
@@ -1637,5 +1653,15 @@ mod files_exists_tests {
         assert!(mgr.files_exists(&[2]).is_empty());
         assert!(mgr.files_exists(&[3]).is_empty());
         let _ = std::fs::remove_dir_all(&tmp_root);
+    }
+
+    #[test]
+    fn skips_progress_popup_spam_for_batches_and_queues() {
+        assert!(DownloadManager::should_open_progress_window(1, 0, 0));
+        assert!(!DownloadManager::should_open_progress_window(3, 17, 0));
+        assert!(!DownloadManager::should_open_progress_window(2, 0, 0));
+        assert!(!DownloadManager::should_open_progress_window(1, 5, 0));
+        assert!(!DownloadManager::should_open_progress_window(1, 0, 1));
+        assert!(!DownloadManager::should_open_progress_window(0, 0, 0));
     }
 }
