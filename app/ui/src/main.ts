@@ -745,9 +745,42 @@ document.addEventListener("keydown", (e) => {
 });
 
 const firstUrl = (t: string | null | undefined) => (t || "").split(/\s+/).find((s) => /^(https?:\/\/|magnet:\?)\S+$/i.test(s));
+function expandPastedLinks(text: string): string[] {
+  const out: string[] = [];
+  const seen = new Set<string>();
+  const push = (u: string) => { if (!seen.has(u)) { seen.add(u); out.push(u); } };
+  for (const raw of (text || "").split(/\s+/)) {
+    const token = raw.trim();
+    if (!/^(https?:\/\/|ftp:\/\/|magnet:\?)\S+/i.test(token)) continue;
+    const m = token.match(/\[(\d+)-(\d+)\]/);
+    if (m) {
+      const a = Number(m[1]), b = Number(m[2]), width = m[1].length;
+      if (Number.isFinite(a) && Number.isFinite(b) && b >= a && b - a < 500) {
+        for (let i = a; i <= b; i++) push(token.replace(m[0], String(i).padStart(width, "0")));
+        continue;
+      }
+    }
+    push(token);
+  }
+  return out;
+}
+function urlDisplayName(url: string): string {
+  try {
+    const seg = decodeURIComponent(new URL(url).pathname.split("/").filter(Boolean).pop() || "");
+    if (seg) return seg;
+  } catch {}
+  return url;
+}
 document.addEventListener("paste", (e) => {
   if (document.querySelector("dialog[open]") || target(e).closest?.("input, textarea, select")) return;
-  const url = firstUrl(e.clipboardData?.getData("text"));
+  const text = e.clipboardData?.getData("text") || "";
+  const many = expandPastedLinks(text);
+  if (many.length > 1 || (many.length === 1 && /\[\d+-\d+\]/.test(text))) {
+    e.preventDefault();
+    openLinkReview(many);
+    return;
+  }
+  const url = firstUrl(text);
   if (url) openComposer({ url });
 });
 let drag = 0;
@@ -1027,16 +1060,29 @@ $("grab-go").onclick = async () => {
   toast(`Adding ${n} download${n === 1 ? "" : "s"}`, "dl");
 };
 
-// Several links, or a [01-50] pattern: add them all at once.
-$("add-url").addEventListener("paste", async (e) => {
+function openLinkReview(urls: string[]) {
+  if ($("dlg-add").open) $("dlg-add").close();
+  grabRequest++;
+  $("grab-url").value = "";
+  $("grab-filter").value = "";
+  grab.all = urls.map((url) => ({ url, name: urlDisplayName(url) }));
+  grab.picked = new Set(urls);
+  grab.cat = "All";
+  grab.q = "";
+  $("grab-state").textContent = `${urls.length} link${urls.length === 1 ? "" : "s"} ready to review`;
+  renderGrab();
+  if (!$("dlg-grab").open) $("dlg-grab").showModal();
+  $("grab-filter").focus();
+}
+
+// Several links, or a [01-50] pattern: review them first before downloading.
+$("add-url").addEventListener("paste", (e) => {
   const text = e.clipboardData?.getData("text") || "";
   if (!/\s/.test(text.trim()) && !/\[\d+-\d+\]/.test(text)) return;
   e.preventDefault();
-  const n = await invoke("add_links", { text }).catch(() => 0);
-  if (!n) return toast("No links found in what you pasted", "err");
-  $("dlg-add").close();
-  if (state.view !== "all" && state.view !== "active") state.view = "all";
-  toast(`Adding ${n} download${n === 1 ? "" : "s"}`, "dl");
+  const urls = expandPastedLinks(text);
+  if (!urls.length) return toast("No links found in what you pasted", "err");
+  openLinkReview(urls);
 });
 $("add-url").addEventListener("input", () => { clearTimeout(add.timer); add.timer = window.setTimeout(probe, 400); });
 $("add-chips").addEventListener("click", async (e) => {
