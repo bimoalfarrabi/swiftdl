@@ -1339,7 +1339,7 @@ async function showAi(enable = false) {
 }
 $("set-ai").onclick = () => showAi();
 $("set-browse").onclick = async () => { const d = await call("pick_folder", { start: setDir || null }); if (d) { setDir = d; $("set-dir").textContent = d; } };
-$("set-cancel").onclick = () => { restoreTheme(); $("dlg-settings").close(); };
+$("set-cancel").onclick = $("set-x").onclick = () => { restoreTheme(); $("dlg-settings").close(); };
 async function saveSettings(s: Settings) {
   await call("set_settings", { settings: s });
   // The backend tidies some values (categories), so keep its copy.
