@@ -62,6 +62,7 @@ const state: State = {
 };
 const missingIds = new Set<number>();
 let missingFetchTimer: number | null = null;
+let selecting = false;
 
 const settings = (): Settings => state.settings as Settings;
 interface View { name: string; icon: string; test: (i: Item) => boolean }
@@ -243,6 +244,19 @@ function renderHeader(list: Item[]) {
   $("h-count").textContent = list.length ? String(list.length) : "";
   $("btn-pause-all").hidden = !list.some(isActive);
   $("btn-resume-all").hidden = !list.some((i) => i.status === "paused" || i.status === "error");
+  $("btn-select").hidden = !list.length;
+  $("btn-select").textContent = selecting ? "Done" : "Select";
+  const showBulk = selecting || state.picked.size > 1;
+  $("bulk-bar").hidden = !showBulk || !list.length;
+  if (showBulk && list.length) {
+    const pickedItems = list.filter((i) => state.picked.has(i.id));
+    const n = pickedItems.length;
+    $("bulk-count").textContent = `${n} selected`;
+    $("bulk-all").textContent = list.length && n === list.length ? "Select none" : "Select all";
+    $("bulk-pause").disabled = !pickedItems.some(isActive);
+    $("bulk-resume").disabled = !pickedItems.some((i) => i.status === "paused" || i.status === "error");
+    $("bulk-delete").disabled = !n;
+  }
   const sortEl = document.getElementById("sort-list") as HTMLElement | null;
   if (sortEl) {
     const cur = settings()?.listSortBy || "date";
@@ -279,7 +293,7 @@ function meta(it: Item) {
 }
 function updateRow(el: RowEl, it: Item) {
   el.classList.toggle("sel", state.selected === it.id || state.picked.has(it.id));
-  set(el, 0, statusIcon(it));
+  set(el, 0, selecting ? `<input type="checkbox" class="r-check" aria-label="Select ${esc(it.filename)}"${state.picked.has(it.id) ? " checked" : ""}>` : statusIcon(it));
   const e = ext(it.filename);
   set(el, 1, `<span class="r-name" title="${esc(it.filename)}">${esc(it.filename.replace(/\.[^.]+$/, "") || it.filename)}</span>${e ? `<span class="r-ext">${e}</span>` : ""}${it.status === "completed" && missingIds.has(it.id) ? `<span class="r-missing">Missing file</span>` : ""}${it.status === "error" ? `<span class="r-err">${esc(it.error || "Failed")}</span>` : ""}`);
   set(el, 2, meta(it));
@@ -656,6 +670,12 @@ $("rows").addEventListener("click", async (e) => {
 $("rows").addEventListener("mousedown", (e) => {
   const r = target(e).closest<HTMLElement>(".row"), it = r ? byId(Number(r.dataset.id)) : undefined;
   if (!it || e.button !== 0) return;
+  if (selecting) {
+    e.preventDefault();
+    if (state.picked.has(it.id)) state.picked.delete(it.id); else state.picked.add(it.id);
+    render();
+    return;
+  }
   if (e.detail === 2) { if (it.status === "completed") act("open", it); else toggle(it); return; }
   // Ctrl/Cmd+click adds or removes one; Shift+click takes everything in between.
   if (e.ctrlKey || e.metaKey) {
@@ -673,7 +693,7 @@ $("rows").addEventListener("mousedown", (e) => {
   select(it.id, false);
 });
 $("rows").addEventListener("contextmenu", (e) => { const r = target(e).closest<HTMLElement>(".row"); const it = r ? byId(Number(r.dataset.id)) : undefined; if (it && state.picked.size > 1 && state.picked.has(it.id)) { e.preventDefault(); manyMenu(chosen(), e.clientX, e.clientY); } else if (it) { e.preventDefault(); itemMenu(it, e.clientX, e.clientY); } });
-$("list").addEventListener("mousedown", (e) => { if (!target(e).closest<HTMLElement>(".row") && !target(e).closest<HTMLElement>(".ghead") && !target(e).closest<HTMLElement>(".empty") && state.selected != null) { state.selected = null; render(); } });
+$("list").addEventListener("mousedown", (e) => { if (!target(e).closest<HTMLElement>(".row") && !target(e).closest<HTMLElement>(".ghead") && !target(e).closest<HTMLElement>(".empty") && !target(e).closest<HTMLElement>("#bulk-bar") && state.selected != null) { state.selected = null; render(); } });
 $("inspector").addEventListener("change", async (e) => {
   const input = target(e) as HTMLSelectElement;
   const it = byId(state.selected);
@@ -694,6 +714,13 @@ $("nav").addEventListener("click", (e) => {
 });
 $("btn-pause-all").onclick = () => pause(visible().filter(isActive).map((i) => i.id));
 $("btn-resume-all").onclick = () => resume(visible().filter((i: Item) => i.status === "paused" || i.status === "error").map((i) => i.id));
+const exitSelect = () => { selecting = false; state.picked.clear(); render(); };
+$("btn-select").onclick = () => { if (selecting) exitSelect(); else { selecting = true; if (state.selected != null) state.picked.add(state.selected); render(); } };
+$("bulk-done").onclick = exitSelect;
+$("bulk-all").onclick = () => { const ids = orderIds(); const all = ids.length && ids.every((id) => state.picked.has(id)); state.picked = all ? new Set() : new Set(ids); render(); };
+$("bulk-pause").onclick = () => pause(chosen().filter(isActive).map((i) => i.id));
+$("bulk-resume").onclick = () => resume(chosen().filter((i) => i.status === "paused" || i.status === "error").map((i) => i.id));
+$("bulk-delete").onclick = () => { const items = chosen(); if (items.length) askDeleteMany(items); };
 document.getElementById("sort-list")?.addEventListener("click", (e) => {
   const b = (e.target as HTMLElement).closest<HTMLButtonElement>("[data-v]");
   if (!b?.dataset.v) return;
@@ -741,7 +768,7 @@ document.addEventListener("keydown", (e) => {
   else if (k === "c" && it) act("copy", it);
   else if (k === "n") openComposer();
   else if (k === "/") { e.preventDefault(); openPalette(); }
-  else if (k === "Escape") { state.selected = null; state.picked.clear(); render(); }
+  else if (k === "Escape") { selecting = false; state.selected = null; state.picked.clear(); render(); }
 });
 
 const firstUrl = (t: string | null | undefined) => (t || "").split(/\s+/).find((s) => /^(https?:\/\/|magnet:\?)\S+$/i.test(s));
