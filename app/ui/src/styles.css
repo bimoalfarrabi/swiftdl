@@ -198,6 +198,18 @@ kbd {
 }
 .row:hover { background: var(--hover); }
 .row.sel { background: var(--active); }
+.r-check { width: 15px; height: 15px; margin: 0; accent-color: var(--accent); cursor: pointer; }
+.bulk-bar {
+  position: sticky; top: 0; z-index: 3;
+  display: flex; align-items: center; gap: 10px;
+  padding: 8px 18px;
+  background: var(--panel);
+  border-bottom: 1px solid var(--border);
+  font-size: 12.5px; color: var(--text-2);
+}
+.bulk-bar .grow { flex: 1; }
+.btn.sm.danger { color: var(--red); border-color: color-mix(in srgb, var(--red) 40%, var(--border-2)); }
+.btn.sm.danger:hover:not(:disabled) { background: color-mix(in srgb, var(--red) 12%, var(--panel)); }
 .r-main { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .r-name { font-weight: 500; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .r-ext { flex: none; height: 18px; padding: 0 5px; border-radius: 4px; display: inline-flex; align-items: center; font-size: 10.5px; font-weight: 600; color: var(--muted); box-shadow: inset 0 0 0 1px var(--border-2); letter-spacing: .02em; }
