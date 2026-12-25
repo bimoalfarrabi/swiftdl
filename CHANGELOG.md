@@ -14,6 +14,9 @@ uses [Semantic Versioning](https://semver.org/).
 ### Changed
 - Progress windows no longer pop up for every download when a batch or queue is running.
 
+### Fixed
+- Videos with very long titles keep their file extension, so they no longer download to 100% and then fail to join with "Error opening output files: Invalid argument" (#44).
+
 ## [0.6.7] - 2026-12-19
 
 ### Added
