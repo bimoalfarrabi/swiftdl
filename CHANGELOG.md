@@ -6,8 +6,18 @@ uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- **Select** button: tick several downloads and pause, resume or delete them together.
+- Pasting several links, or a `[01-50]` pattern, shows them for review before downloading. FTP and magnet links work here too.
+- Close button in Settings.
+
+### Changed
+- Progress windows no longer pop up for every download when a batch or queue is running.
+
 ### Fixed
+- The list title no longer slides under the sort buttons in smaller windows; header buttons shrink to icons instead.
 - The New download dialog now fits its content and scrolls safely when the available window height is smaller (#45).
+- Videos with very long titles keep their file extension, so they no longer download to 100% and then fail to join with "Error opening output files: Invalid argument" (#44).
 
 ## [0.6.7] - 2026-12-19
 
