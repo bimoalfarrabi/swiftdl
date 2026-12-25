@@ -781,7 +781,8 @@ function expandPastedLinks(text: string): string[] {
   for (const raw of (text || "").split(/\s+/)) {
     const token = raw.trim();
     if (!/^(https?:\/\/|ftp:\/\/|magnet:\?)\S+/i.test(token)) continue;
-    const m = token.match(/\[(\d+)-(\d+)\]/);
+    // Brackets in a magnet link are part of its name, not a pattern.
+    const m = /^magnet:/i.test(token) ? null : token.match(/\[(\d+)-(\d+)\]/);
     if (m) {
       const a = Number(m[1]), b = Number(m[2]), width = m[1].length;
       if (Number.isFinite(a) && Number.isFinite(b) && b >= a && b - a < 500) {
