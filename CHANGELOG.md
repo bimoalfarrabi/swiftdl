@@ -6,6 +6,14 @@ uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- **Select** button: tick several downloads and pause, resume or delete them together.
+- Pasting several links, or a `[01-50]` pattern, shows them for review before downloading. FTP and magnet links work here too.
+- Close button in Settings.
+
+### Changed
+- Progress windows no longer pop up for every download when a batch or queue is running.
+
 ## [0.6.7] - 2026-12-19
 
 ### Added
