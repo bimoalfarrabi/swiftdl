@@ -552,8 +552,10 @@ function askDelete(it: Item | null | undefined) {
   };
   dlg.showModal();
 }
-// The downloads marked with Ctrl/Shift+click, or just the selected one.
+// The downloads an action applies to. While picking several, exactly the ticked
+// ones on screen (what the bar counts); otherwise the selected one.
 const chosen = (): Item[] => {
+  if (selecting || state.picked.size > 1) return visible().filter((i) => state.picked.has(i.id));
   const ids = new Set(state.picked);
   if (state.selected != null) ids.add(state.selected);
   return state.items.filter((i) => ids.has(i.id));
@@ -763,7 +765,7 @@ document.addEventListener("keydown", (e) => {
   else if (k === "ArrowUp" || k === "k") { e.preventDefault(); move(-1); }
   else if (k === " ") { e.preventDefault(); toggle(it); }
   else if (k === "Enter" && it) { e.preventDefault(); if (it.status === "completed") act("open", it); else toggle(it); }
-  else if ((k === "Delete" || k === "Backspace") && (it || state.picked.size)) { e.preventDefault(); askDeleteMany(chosen()); }
+  else if ((k === "Delete" || k === "Backspace") && (it || state.picked.size)) { e.preventDefault(); const items = chosen(); if (items.length) askDeleteMany(items); }
   else if (k === "o" && it) act("folder", it);
   else if (k === "c" && it) act("copy", it);
   else if (k === "n") openComposer();
