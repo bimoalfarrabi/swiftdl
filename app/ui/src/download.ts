@@ -332,7 +332,8 @@ function render() {
   const media = !!it.format || torrent;
   const showDetails = details && !media && (state === "run" || state === "paused");
   const key = `${state}:${showDetails}`;
-  if (layout !== key) {
+  const relaid = layout !== key;
+  if (relaid) {
     layout = key;
     const buttons = {
       run: `<button class="btn" data-a="cancel">Cancel</button><button class="btn" data-a="pause">Pause</button>`,
@@ -351,7 +352,6 @@ function render() {
         ${!media && (state === "run" || state === "paused") ? `<button class="ghost-btn" data-a="details">${icon(showDetails ? "chevUp" : "chevDown")}${showDetails ? "Hide details" : "Show details"}</button>` : ""}
         <span class="grow"></span>${buttons}
       </div>`;
-    fit();
   }
 
   const dir = it.path.replace(/[\\/][^\\/]*$/, "");
@@ -388,6 +388,9 @@ function render() {
       return `<tr class="${done ? "done" : ""}"><td>${n + 1}</td><td>${bytes(e - s)}</td><td>${Math.floor(((p - s) / Math.max(1, e - s)) * 100)}%</td><td>${done ? "Done" : paused ? "Paused" : "Receiving"}</td></tr>`;
     }).join("") || `<tr><td colspan="4" class="muted">Parts appear once the download starts.</td></tr>`;
   }
+  // Measure after the state-specific fields are filled; measuring right after
+  // innerHTML sizes the window from an empty layout and clips the buttons.
+  if (relaid) fit();
 }
 
 function qualityLabel(format: string | null) {
